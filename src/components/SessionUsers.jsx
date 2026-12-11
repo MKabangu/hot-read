@@ -71,17 +71,23 @@ function SessionUsers() {
         key={user.user}
         className="relative group"
       >
-        <div className="absolute invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10 w-48 p-3 mb-2 bottom-full left-1/2 transform -translate-x-1/2 bg-slate-950 border border-slate-800 rounded-lg shadow-xl">
-          <p className="text-xs font-medium text-slate-200">{user.name ? user.name : "Anonymous User"}</p>
-          <div className="absolute -bottom-1.5 left-1/2 transform -translate-x-1/2 w-3 h-3 rotate-45 bg-slate-950 border-r border-b border-slate-800"></div>
+        <div className="absolute invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10 w-52 p-3 mb-2 bottom-full right-0 bg-slate-950 border border-slate-800 rounded-lg shadow-xl">
+          <p className="text-xs font-medium text-slate-200">
+            {user.name ? user.name : "Anonymous User"}
+            {user.pgy ? <span className="ml-1.5 text-[10px] text-blue-400 font-semibold">{user.pgy}</span> : null}
+          </p>
+          {user.user === sharingUser && (
+            <p className="text-[10px] text-red-400 font-semibold mt-0.5">Broadcasting live</p>
+          )}
+          <div className="absolute -bottom-1.5 right-4 w-3 h-3 rotate-45 bg-slate-950 border-r border-b border-slate-800"></div>
         </div>
-        <Avatar key={user.user} className={`transition-all duration-300 group-hover:scale-110 ring-1 ${user.user === sharingUser ? 'ring-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.5)]' : 'ring-slate-700'} ring-offset-1 ring-offset-slate-950`} style={{
+        <Avatar key={user.user} className={`transition-all duration-300 group-hover:scale-110 ring-2 ${user.user === sharingUser ? 'ring-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.6)]' : 'ring-slate-700'} ring-offset-1 ring-offset-slate-950`} style={{
           transition: "all 0.2s",
-          filter: user.user === sharingUser ? 'brightness(100%)' : 'brightness(60%)',
+          filter: user.user === sharingUser ? 'brightness(100%)' : 'brightness(75%)',
           marginLeft: user.user === sharingUser ? '0.6rem' : '-0.2rem',
           marginRight: user.user === sharingUser ? '0.6rem' : '-0.2rem'
         }}>
-          {isEmbedded ? <AvatarImage src={getAvatarUrl(user)} /> : <AvatarFallback className="bg-slate-800 text-slate-300 text-[10px] font-bold">{getInitial(user)}</AvatarFallback>}
+          {isEmbedded ? <AvatarImage src={getAvatarUrl(user)} /> : <AvatarFallback className="bg-slate-800 text-slate-200 text-[10px] font-bold">{getInitial(user)}</AvatarFallback>}
         </Avatar>
 
       </div>

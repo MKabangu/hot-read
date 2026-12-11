@@ -1,7 +1,7 @@
 import { ChevronRight, Search, X, Menu } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { UploaderComp } from "./UploaderComp"
+import { UploadGuideDialog } from "./UploadGuideDialog"
 import { useContext, useState } from "react"
 import { UserContext } from "../../context/UserContext"
 import { Input } from "@/components/ui/input"
@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/input"
 import {
     Dialog,
     DialogContent,
-    DialogTitle
 } from "@/components/ui/dialog";
 import DialogPage from "../DialogPage.jsx";
 
@@ -25,7 +24,7 @@ function HomeHeaderComp({ setSearch, onUploadComplete, setMobileMenuOpen }) {
             if (error) throw error;
 
             //log back in as Anonymous user 
-            const { data: { user }, error: signInError } = await supabaseClient.auth.signInAnonymously();
+            await supabaseClient.auth.signInAnonymously();
         } catch (error) {
             console.log(error)
         }
@@ -79,18 +78,21 @@ function HomeHeaderComp({ setSearch, onUploadComplete, setMobileMenuOpen }) {
 
 
 
-            {!userData?.is_anonymous ?
-                <div className="flex items-center gap-3">
-                    <UploaderComp onUploadComplete={onUploadComplete} />
-                    <Button variant="ghost" className="text-xs font-medium text-slate-400 hover:text-slate-100 border border-slate-800" onClick={logOut}>Log Out</Button>
-                </div> :
-                <Dialog open={dialogIsOpen} onOpenChange={setDialogIsOpen}>
-                    <Button variant="ghost" className="text-xs font-medium text-slate-400 hover:text-slate-100 border border-slate-800" onClick={() => setDialogIsOpen(true)}>Login</Button>
-                    <DialogContent className="sm:max-w-md bg-slate-900 border-slate-800 text-slate-100">
-                        <DialogPage />
-                    </DialogContent>
-                </Dialog>
-            }
+            <div className="flex items-center gap-2.5">
+                <UploadGuideDialog triggerVariant="header" />
+                {!userData?.is_anonymous ?
+                    <div className="flex items-center gap-3">
+                        <UploaderComp onUploadComplete={onUploadComplete} />
+                        <Button variant="ghost" className="text-xs font-medium text-slate-400 hover:text-slate-100 border border-slate-800" onClick={logOut}>Log Out</Button>
+                    </div> :
+                    <Dialog open={dialogIsOpen} onOpenChange={setDialogIsOpen}>
+                        <Button variant="ghost" className="text-xs font-medium text-slate-400 hover:text-slate-100 border border-slate-800" onClick={() => setDialogIsOpen(true)}>Login</Button>
+                        <DialogContent className="sm:max-w-md bg-slate-900 border-slate-800 text-slate-100">
+                            <DialogPage />
+                        </DialogContent>
+                    </Dialog>
+                }
+            </div>
         </header>
     )
 }

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import './App.css';
 import MainPage from './components/MainPage'
 import { DataProvider } from './context/DataContext';
@@ -6,6 +7,7 @@ import HomePage from "./components/Home/HomePage"
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { Helmet } from 'react-helmet';
 import { useLocation } from 'react-router-dom';
+import { Toaster } from 'sonner';
 import UpdatePassword from './login/UpdatePassword';
 
 const AudienceRoute = () => {
@@ -16,28 +18,30 @@ const AudienceRoute = () => {
         <MainPage />
       </DataProvider>
     </UserProvider> :
-    <UserProvider> <HomePage /></UserProvider>;
+    <UserProvider>
+      <HomePage />
+      <Toaster position="top-right" />
+    </UserProvider>;
 };
 
 function App() {
+  useEffect(() => {
+    document.documentElement.classList.add('dark');
+  }, []);
 
   const basename = import.meta.env.BASE_URL
 
   return (
     <div className="App overflow-y-scroll no-scrollbar">
       <Helmet>
-        <link
-          rel="iframely"
-          href="https://attheviewbox.github.io/audience/"
-          media="(aspect-ratio: 1280/720)"
-        />
-        <meta property="title" content="AtTheViewBox" />
-        <meta property="description" content="get started reading images" />
+        <meta property="title" content="HotRead — Morning Hot Seat Rounds" />
+        <meta property="description" content="Interactive radiology resident morning hot seat conference viewer" />
       </Helmet>
       <Router basename={basename}>
         <Routes>
           <Route path="/" element={<AudienceRoute />} />
           <Route path="/passwordreset" element={<UpdatePassword />} />
+          <Route path="*" element={<AudienceRoute />} />
         </Routes>
       </Router>
     </div>

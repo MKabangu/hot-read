@@ -18,46 +18,68 @@ export const DataDispatchContext = createContext({});
 
 const queryParams = new URLSearchParams(window.location.search);
 const isEmbedded = queryParams.get('frame_id') != null;
-var initialData = unflatten(Object.fromEntries(new URLSearchParams(window.location.search)));
-// create initial data object from URL query string
 
-if (initialData.vd) {
-    initialData.vd.forEach((vdItem) => {
-        if (vdItem.s && vdItem.s.pf && vdItem.s.sf && vdItem.s.s && vdItem.s.e && vdItem.s.D) {
-            vdItem.s = recreateList(vdItem.s.pf, vdItem.s.sf, vdItem.s.s, vdItem.s.e, vdItem.s.D);
+function parseStudyUrlParams(urlParamsString) {
+    if (!urlParamsString) return null;
+    let searchString = urlParamsString;
+    try {
+        if (urlParamsString.startsWith('http')) {
+            const u = new URL(urlParamsString);
+            searchString = u.search.substring(1);
+        } else if (urlParamsString.startsWith('?')) {
+            searchString = urlParamsString.substring(1);
         }
-    })
-    initialData.isRequestLoading = false
+    } catch {
+        // use raw string
+    }
+    const parsed = unflatten(Object.fromEntries(new URLSearchParams(searchString)));
+    if (parsed.vd && Array.isArray(parsed.vd)) {
+        parsed.vd.forEach((vdItem) => {
+            if (vdItem.s && vdItem.s.pf && vdItem.s.sf && vdItem.s.s && vdItem.s.e && vdItem.s.D) {
+                vdItem.s = recreateList(vdItem.s.pf, vdItem.s.sf, vdItem.s.s, vdItem.s.e, vdItem.s.D);
+            }
+        });
+    }
+    return parsed;
 }
 
-else if (initialData.s) {
-    initialData = Object.assign(defaultData.defaultData, initialData);
-    initialData.isRequestLoading = true;
+function buildInitialDataFromLocation() {
+    let init = unflatten(Object.fromEntries(new URLSearchParams(window.location.search)));
+    if (init.vd) {
+        init.vd.forEach((vdItem) => {
+            if (vdItem.s && vdItem.s.pf && vdItem.s.sf && vdItem.s.s && vdItem.s.e && vdItem.s.D) {
+                vdItem.s = recreateList(vdItem.s.pf, vdItem.s.sf, vdItem.s.s, vdItem.s.e, vdItem.s.D);
+            }
+        });
+        init.isRequestLoading = false;
+    } else if (init.s) {
+        init = Object.assign({}, defaultData.defaultData, init);
+        init.isRequestLoading = true;
+    } else if (init.room) {
+        init.isRequestLoading = true;
+    }
+
+    init.userData = null;
+    init.sharingUser = null;
+    init.sessionMeta = { mode: "TEAM", owner: "" };
+    init.activeUsers = [];
+    init.toolSelected = "scroll";
+    init.lastSegmentation = null;
+    init.compareNormal = null;
+    init.chatHistory = [
+        { role: 'assistant', content: "Hi! I'm MedGemma. I can help you analyze medical images with the following tools:\n\n- **Adjust Contrast/Brightness**: Optimize CT/X-Ray contrast\n- **Explain Finding**: Full pipeline analysis of report text\n- **Show Organ**: Anatomical segmentation & navigation\n- **Compare with Normal**: Side-by-side reference CT comparison (or press **N**)\n- **Detect Modality**: Identify scan type (CT, MRI, X-Ray)\n- **Share Session**: Generate a collaborative link\n\nHow can I assist you today?" }
+    ];
+    init.shareClock = 0;
+    init.shareBy = "";
+    return init;
 }
-
-initialData.userData = null;
-
-initialData.sharingUser = null;
-initialData.sessionMeta = { mode: "TEAM", owner: "" }
-initialData.activeUsers = [];
-initialData.toolSelected = "scroll";
-
-// Compare with Normal state
-initialData.lastSegmentation = null;   // { structures, results, orientation, maskTransform }
-initialData.compareNormal = null;      // { active, structure, scrollOffset, normalCentroidSlice, patientCentroidSlice, normalMaskData, originalLd, originalVd }
-initialData.chatHistory = [
-    { role: 'assistant', content: "Hi! I'm MedGemma. I can help you analyze medical images with the following tools:\n\n- **Adjust Contrast/Brightness**: Optimize CT/X-Ray contrast\n- **Explain Finding**: Full pipeline analysis of report text\n- **Show Organ**: Anatomical segmentation & navigation\n- **Compare with Normal**: Side-by-side reference CT comparison (or press **N**)\n- **Detect Modality**: Identify scan type (CT, MRI, X-Ray)\n- **Share Session**: Generate a collaborative link\n\nHow can I assist you today?" }
-];
-
-// Added for Broadcast-based ownership arbitration
-initialData.shareClock = 0;  // last share change timestamp (ms since epoch)
-initialData.shareBy = "";    // last user who changed it (tie-break)
 
 export const DataProvider = ({ children }) => {
 
     const userAgent = typeof window.navigator === 'undefined' ? '' : navigator.userAgent;
     const mobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(userAgent);
 
+    const [initialData] = useState(() => buildInitialDataFromLocation());
     const [data, dispatch] = useReducer(dataReducer, initialData);
     const { userDispatch } = useContext(UserDispatchContext);
     const { userData, supabaseClient } = useContext(UserContext).data;
@@ -245,7 +267,7 @@ export const DataProvider = ({ children }) => {
 
             // Only look for existing sessions for real (non-anonymous) logged-in users
             // Anonymous users cannot create sessions, so this query would never return results
-            if (!userData.is_anonymous) {
+            if (userData && !userData.is_anonymous && !initialData.room) {
                 var { data, errorCurrentSession } = await cl
                     .from("viewbox")
                     .select("user, url_params, session_id,mode,chat_history")
@@ -266,12 +288,20 @@ export const DataProvider = ({ children }) => {
         const isOwner = userData && initialData.sessionMeta.owner === userData.id;
         if (!isEmbedded || isOwner) {
 
-            setupSupabase().then(() => { // is this actually an async function? It doesn't seem to make async calls
-
-
-                dispatch({ type: 'connect_to_sharing_session', payload: { sessionId: initialData.s, mode: initialData.sessionMeta.mode, owner: initialData.sessionMeta.owner } })
-
-
+            setupSupabase().then(() => {
+                const roomSessionId = initialData.room ? String(initialData.room).toUpperCase() : null;
+                if (roomSessionId) {
+                    dispatch({
+                        type: 'connect_to_sharing_session',
+                        payload: {
+                            sessionId: roomSessionId,
+                            mode: 'TEAM',
+                            owner: initialData.host ? (userData?.id || '') : ''
+                        }
+                    });
+                } else {
+                    dispatch({ type: 'connect_to_sharing_session', payload: { sessionId: initialData.s, mode: initialData.sessionMeta.mode, owner: initialData.sessionMeta.owner } })
+                }
             })
         }
 
@@ -324,8 +354,9 @@ export const DataProvider = ({ children }) => {
         // This useEffect is to handle changes to sessionId and create the consequent
         // Supabase realtime rooms as necessary. It relies on supabaseClient to not
         // be null so the if statement just guards against that
-        if (data.sessionId && supabaseClient) {
-            const allChanges = supabaseClient
+        if (data.sessionId && supabaseClient && userData?.id) {
+            const isRoomSession = typeof data.sessionId === 'string' && /^[A-Z0-9]{4,8}$/.test(data.sessionId);
+            const allChanges = isRoomSession ? null : supabaseClient
                 .channel('schema-db-changes')
                 .on(
                     'postgres_changes',
@@ -353,7 +384,7 @@ export const DataProvider = ({ children }) => {
             })
 
             share_controller.on('broadcast', { event: 'share-changed' }, ({ payload }) => {
-                const iWillHaveControl = payload.user === userData.id;
+                const iWillHaveControl = payload.user === userData?.id;
                 if (!iWillHaveControl) {
                     data?.eventListenerManager?.reset();
                 }
@@ -368,7 +399,8 @@ export const DataProvider = ({ children }) => {
                 if (status === 'SUBSCRIBED') {
                     roster_channel.track({
                         email: userData.email,
-                        name: userData?.user_metadata?.full_name || userData.email,
+                        name: userData?.displayName || userData?.user_metadata?.full_name || userData.email,
+                        pgy: userData?.pgy || userData?.user_metadata?.pgy || '',
                     });
                 }
             });
@@ -380,6 +412,7 @@ export const DataProvider = ({ children }) => {
                     return {
                         user: id,
                         name: info.name || id,
+                        pgy: info.pgy || '',
                         isSharing: id === data.sharingUser
                     };
                 });
@@ -399,13 +432,14 @@ export const DataProvider = ({ children }) => {
             })
 
 
-            if (data.sessionMeta.mode == "TEAM" || userData.id == data.sessionMeta.owner) {
+            if (data.sessionMeta.mode == "TEAM" || userData?.id == data.sessionMeta.owner) {
 
                 interaction_channel.on(
                     'broadcast',
                     { event: 'frame-changed' },
                     (payload) => {
-                        const viewport = data.renderingEngine.getViewport(payload.payload.viewport);
+                        const viewport = data.renderingEngine?.getViewport?.(payload.payload.viewport);
+                        if (!viewport || !viewport.getImageIds) return;
                         const sharedImageId = payload.payload.imageId;
 
                         // Find the imageId in local stack
@@ -429,33 +463,23 @@ export const DataProvider = ({ children }) => {
                     'broadcast',
                     { event: 'voi-changed' },
                     (payload) => {
-                        data.renderingEngine.getViewport(payload.payload.viewport).setProperties({
+                        const vp = data.renderingEngine?.getViewport?.(payload.payload.viewport);
+                        if (!vp) return;
+                        vp.setProperties({
                             voiRange: cornerstone.utilities.windowLevel.toLowHighRange(payload.payload.ww, payload.payload.wc),
                             isComputedVOI: false,
                         });
-                        data.renderingEngine.getViewport(payload.payload.viewport).render()
+                        vp.render();
                     }
                 )
 
-                {/*  interaction_channel.on(
-                    'broadcast',
-                    { event: 'camera-changed' },
-                    (payload) => {
-                        const viewport = data.renderingEngine.getViewport(payload.payload.viewport);
-                        if (payload.payload.camera) {
-                            // viewport.setCamera(payload.payload.camera);
-                            // viewport.render();
-                        }
-                    }
-                ) */}
-
-
                 interaction_channel.on(
                     'broadcast',
-                    { event: 'pointer-changed' },
+                    { event: 'ink-stroke' },
                     (payload) => {
-                        dispatch({ type: 'set_pointer', payload: { coordX: payload.payload.coordX, coordY: payload.payload.coordY, coordZ: payload.payload.coordZ, viewport: payload.payload.viewport } })
-
+                        if (payload?.payload) {
+                            window.dispatchEvent(new CustomEvent('hotread-ink-stroke', { detail: payload.payload }));
+                        }
                     }
                 )
             }
@@ -471,6 +495,13 @@ export const DataProvider = ({ children }) => {
 
             dispatch({ type: 'sharing_controller_initialized', payload: { shareController: share_controller, interactionChannel: interaction_channel, rosterChannel: roster_channel } })
 
+            return () => {
+                allChanges?.unsubscribe?.();
+                share_controller?.unsubscribe?.();
+                roster_channel?.untrack?.();
+                roster_channel?.unsubscribe?.();
+                interaction_channel?.unsubscribe?.();
+            };
         }
 
         return () => {
@@ -483,20 +514,22 @@ export const DataProvider = ({ children }) => {
             }
             if (data.interactionChannel) data.interactionChannel.unsubscribe();
         }
-    }, [data.sessionId, supabaseClient]);
+    }, [data.sessionId, supabaseClient, userData?.id]);
 
-    let lastSendPointer = 0;
-    const sendPointer = (payload) => {
-        if (!data.interactionChannel) return;
-        const now = performance.now();
-        if (now - lastSendPointer < 50) return; // ~20 Hz
-        lastSendPointer = now;
-        data.interactionChannel.send({
-            type: 'broadcast',
-            event: 'pointer-changed',
-            payload
-        });
-    };
+    // Re-track presence when user updates display name or PGY level
+    useEffect(() => {
+        if (data.rosterChannel && userData?.id) {
+            try {
+                data.rosterChannel.track({
+                    email: userData.email,
+                    name: userData?.displayName || userData?.user_metadata?.full_name || userData.email,
+                    pgy: userData?.pgy || userData?.user_metadata?.pgy || '',
+                });
+            } catch {
+                // ignore if not yet subscribed
+            }
+        }
+    }, [data.rosterChannel, userData?.displayName, userData?.pgy, userData?.email]);
 
     let lastSendCamera = 0;
     let cameraDebounceTimeout = null;
@@ -537,8 +570,9 @@ export const DataProvider = ({ children }) => {
 
     useEffect(() => {
         //data.renderingEngine.getViewports()
-        if (data.sessionMeta.mode == "TEAM" || userData.id != data.sessionMeta.owner) {
+        if (data.sessionMeta?.mode == "TEAM" || userData?.id != data.sessionMeta?.owner) {
             if (data.shareController && data.renderingEngine && data.sharingUser === userData?.id && data.sessionId) {
+                data.eventListenerManager?.reset();
 
                 data.renderingEngine.getViewports().sort((a, b) => {
                     const idA = Number(a.id.split("-")[0])
@@ -569,40 +603,6 @@ export const DataProvider = ({ children }) => {
                         const camera = vp.getCamera();
                         // sendCamera({ camera: camera, viewport: `${viewport_idx}-vp` })
                     })
-
-                    if (data.toolSelected == "pointer") {
-                        if (mobile) {
-                            data.eventListenerManager.addEventListener(vp.element, cornerstoneTools.Enums.Events.TOUCH_DRAG, (event) => {
-
-                                const eventData = event.detail;
-                                const { currentPoints } = eventData;
-                                if (currentPoints && currentPoints.world) {
-                                    sendPointer({ coordX: currentPoints.world[0], coordY: currentPoints.world[1], coordZ: currentPoints.world[2], viewport: `${viewport_idx}-vp` },)
-                                }
-                            })
-                        } else {
-                            data.eventListenerManager.addEventListener(vp.element, cornerstoneTools.Enums.Events.MOUSE_MOVE, (event) => {
-                                const eventData = event.detail;
-                                const { currentPoints } = eventData;
-                                if (currentPoints && currentPoints.world) {
-                                    sendPointer({ coordX: currentPoints.world[0], coordY: currentPoints.world[1], coordZ: currentPoints.world[2], viewport: `${viewport_idx}-vp` },)
-
-                                }
-
-                            })
-                        }
-                    }
-                    else {
-                        if (data.interactionChannel) {
-                            data.interactionChannel.send({
-                                type: 'broadcast',
-                                event: 'pointer-changed',
-                                payload: { coordX: 10000, coordY: 10000, coordZ: 10000 },
-                            })
-                        }
-                        data.eventListenerManager.removeEventListener(vp.element, cornerstoneTools.Enums.Events.MOUSE_MOVE);
-                        data.eventListenerManager.removeEventListener(vp.element, cornerstoneTools.Enums.Events.TOUCH_DRAG);
-                    }
 
                 })
 
@@ -703,8 +703,61 @@ export function dataReducer(data, action) {
                 owner: action.payload.owner ?? data.sessionMeta?.owner,
                 mode: action.payload.mode ?? data.sessionMeta?.mode
             }
-            new_data = { ...data, sessionId: sessionId, sessionMeta: sessionMeta2, isRequestLoading: false }
+            new_data = {
+                ...data,
+                sessionId: sessionId,
+                sessionMeta: sessionMeta2,
+                isRequestLoading: sessionId && !data.vd ? true : false
+            }
             break;
+        case 'load_study_params': {
+            const parsed = parseStudyUrlParams(action.payload?.url_params);
+            if (!parsed || !parsed.vd) {
+                new_data = data;
+                break;
+            }
+            new_data = {
+                ...data,
+                ld: parsed.ld || { r: '1', c: '1' },
+                vd: parsed.vd,
+                m: parsed.m ?? 'true',
+                coordData: null,
+                compareNormal: null,
+                isRequestLoading: false,
+            };
+            break;
+        }
+        case 'start_hotseat_room': {
+            const { roomCode, ownerId } = action.payload || {};
+            if (!roomCode) {
+                new_data = data;
+                break;
+            }
+            new_data = {
+                ...data,
+                sessionId: roomCode.toUpperCase(),
+                sessionMeta: {
+                    mode: 'TEAM',
+                    owner: ownerId || data.sessionMeta?.owner || '',
+                },
+            };
+            break;
+        }
+        case 'assign_sharing_user': {
+            const { targetUserId, actorId } = action.payload || {};
+            if (data.shareController) {
+                if (targetUserId !== actorId) {
+                    data?.eventListenerManager?.reset();
+                }
+                const ts = Date.now();
+                data.shareController.send({
+                    type: 'broadcast',
+                    event: 'share-changed',
+                    payload: { user: targetUserId ?? null, ts, by: actorId || 'host' },
+                });
+            }
+            break;
+        }
         case 'update_chat_history':
             new_data = { ...data, chatHistory: action.payload };
             break;

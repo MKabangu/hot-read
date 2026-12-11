@@ -1,238 +1,290 @@
-import { useState, useEffect } from "react";
-import { X, ChevronRight, ChevronLeft, Mouse, Contrast, ZoomIn, Sparkles, Radio, Pointer, MousePointerClick, ArrowDownLeft, ArrowUpLeft, ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { useState, useEffect, useContext } from "react";
+import {
+  X,
+  ChevronRight,
+  ChevronLeft,
+  Hand,
+  Pencil,
+  Radio,
+  Eye,
+  QrCode,
+  ArrowDownLeft,
+  ArrowUpLeft,
+  ArrowDownRight,
+  ArrowUpRight,
+  Layers,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { HotSeatContext } from "../context/HotSeatContext.jsx";
 
-const STORAGE_KEY = "attheviewbox_onboarding_seen";
+const STORAGE_KEY = "hotread_onboarding_seen_v1";
 
-// ─── Step definitions ───────────────────────────────────────────────────────
 const HOME_STEPS = [
-    {
-        icon: <Mouse className="h-6 w-6" />,
-        title: "Browse Sample Cases",
-        description: "Explore pre-saved imaging cases from the public library — no login required.",
-        arrow: null,
-    },
-    {
-        icon: <ZoomIn className="h-6 w-6" />,
-        title: "Upload Your Own",
-        description: "Sign in and upload DICOM scans from the Home page. They'll appear instantly in Your Viewbox.",
-        arrow: null,
-    },
+  {
+    icon: <Layers className="h-6 w-6" />,
+    title: "Queue Today's Rounds",
+    description:
+      "Browse public cases or click '+ Add to Rounds' to build your morning conference deck, or launch the 1-click Demo.",
+    arrow: null,
+  },
+  {
+    icon: <QrCode className="h-6 w-6" />,
+    title: "Upload De-Identified Cases & Host",
+    description:
+      "Click 'Upload Guide' in the header to export & scrub DICOM folders from PACS, or start a zero-login Hot Seat room with a 5-letter code.",
+    arrow: null,
+  },
 ];
 
-const VIEWER_STEPS = [
-    {
-        icon: <Mouse className="h-6 w-6" />,
-        title: "Scroll Through Slices",
-        description: "Use the middle mouse button or click and drag to scroll through slices.",
-        arrow: null,
-    },
-    {
-        icon: <Contrast className="h-6 w-6" />,
-        title: "Toolbar Controls",
-        description: "Use the toolbar to adjust Window/Level, Zoom, or Pan the image.",
-        arrow: "top-left",
-    },
-    {
-        icon: <Sparkles className="h-6 w-6" />,
-        title: "MedGemma AI",
-        description: "Logged-in users can use the MedGemma assistant to analyze findings and segment structures.",
-        arrow: "top-right",
-    },
-    {
-        icon: <MousePointerClick className="h-6 w-6" />,
-        title: "Generate a Session",
-        description: "Click the white button in the lower-left corner or ask MedGemma to generate a shareable session.",
-        arrow: "top-right",
-    },
-    {
-        icon: <Radio className="h-6 w-6" />,
-        title: "Share Your Session",
-        description: "HOLD the white button (bottom-left) to start sharing your viewport in real time.",
-        arrow: "bottom-left",
-    },
-    {
-        icon: <Pointer className="h-6 w-6" />,
-        title: "Activate Pointer",
-        description: "In an active session, double-tap the viewport to activate the pointer for live annotation.",
-        arrow: null,
-    },
+const DESKTOP_HOST_STEPS = [
+  {
+    icon: <Hand className="h-6 w-6" />,
+    title: "Navigate on your phone",
+    description: (
+      <ul className="text-left space-y-1.5 text-sm text-white/80">
+        <li>• <strong className="text-white">1 finger</strong> — scroll through slices</li>
+        <li>• <strong className="text-white">2 fingers</strong> — zoom and pan</li>
+        <li>• <strong className="text-white">3 fingers</strong> — window/level</li>
+      </ul>
+    ),
+    arrow: null,
+  },
+  {
+    icon: <Radio className="h-6 w-6" />,
+    title: "Share your viewport live",
+    description:
+      "Residents tap the bottom-left button to take the Hot Seat — it turns red while broadcasting. This screen mirrors their scroll, window, and disappearing ink pen annotations.",
+    arrow: "bottom-left",
+  },
+  {
+    icon: <Pencil className="h-6 w-6" />,
+    title: "Ask and answer questions",
+    description:
+      "Tap Prep / Qs in the top-right to set the clinical stem, draw an Answer Box, or add questions. Residents draw boxes and submit reads from their phones.",
+    arrow: "top-right",
+  },
+  {
+    icon: <Eye className="h-6 w-6" />,
+    title: "Show the answer",
+    description:
+      "On this presenter screen, press Space to reveal the answer box, poll breakdown, and teaching pearls. Press Space again to hide them.",
+    arrow: null,
+  },
 ];
 
-// ─── Individual dot-step indicators ─────────────────────────────────────────
+const MOBILE_RESIDENT_STEPS = [
+  {
+    icon: <Hand className="h-6 w-6" />,
+    title: "Navigate on your phone",
+    description: (
+      <ul className="text-left space-y-1.5 text-sm text-white/80">
+        <li>• <strong className="text-white">1 finger</strong> — scroll through slices</li>
+        <li>• <strong className="text-white">2 fingers</strong> — zoom and pan</li>
+        <li>• <strong className="text-white">3 fingers</strong> — window/level</li>
+      </ul>
+    ),
+    arrow: null,
+  },
+  {
+    icon: <Pencil className="h-6 w-6" />,
+    title: "Ask and answer questions",
+    description:
+      "Tap Answer in the top-right or '+ Add box' at the bottom to draw a box on the finding, then submit your read.",
+    arrow: "top-right",
+  },
+  {
+    icon: <Radio className="h-6 w-6" />,
+    title: "Share your viewport live",
+    description:
+      "Tap the white button in the bottom-left to broadcast — it turns red while sharing. Hold it for notes. Long-hold and drag on the image (or pick Ink Pen) to draw disappearing ink.",
+    arrow: "bottom-left",
+  },
+];
+
 function StepDots({ count, current }) {
-    return (
-        <div className="flex items-center gap-1.5">
-            {Array.from({ length: count }).map((_, i) => (
-                <div
-                    key={i}
-                    className={`h-1.5 rounded-full transition-all duration-300 ${i === current ? "w-6 bg-white" : "w-1.5 bg-white/30"
-                        }`}
-                />
-            ))}
-        </div>
-    );
-}
-
-// ─── Arrow indicator ────────────────────────────────────────────────────────
-function ArrowIndicator({ direction }) {
-    if (!direction) return null;
-
-    // Position the arrow away from the corner so it visually points toward the UI element
-    const positionStyle = {
-        "top-left": { top: '80px', left: '180px' },
-        "top-right": { top: '80px', right: '180px' },
-        "bottom-left": { bottom: '56px', left: '56px' },
-        "bottom-right": { bottom: '56px', right: '56px' },
-    };
-
-    const arrowIcon = {
-        "top-left": <ArrowUpLeft className="h-7 w-7" />,
-        "top-right": <ArrowUpRight className="h-7 w-7" />,
-        "bottom-left": <ArrowDownLeft className="h-7 w-7" />,
-        "bottom-right": <ArrowDownRight className="h-7 w-7" />,
-    };
-
-    return (
+  return (
+    <div className="flex items-center gap-1.5">
+      {Array.from({ length: count }).map((_, i) => (
         <div
-            className="fixed z-[10000] text-white animate-bounce pointer-events-none drop-shadow-[0_0_8px_rgba(255,255,255,0.5)]"
-            style={positionStyle[direction]}
-        >
-            {arrowIcon[direction]}
-        </div>
-    );
+          key={i}
+          className={`h-1.5 rounded-full transition-all duration-300 ${
+            i === current ? "w-6 bg-white" : "w-1.5 bg-white/30"
+          }`}
+        />
+      ))}
+    </div>
+  );
 }
 
-// ─── Step card ──────────────────────────────────────────────────────────────
-function StepCard({ step }) {
-    return (
-        <div className="flex flex-col items-center text-center gap-4 px-2 animate-in fade-in slide-in-from-right-4 duration-300">
-            <div className="h-14 w-14 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center text-white backdrop-blur-sm">
-                {step.icon}
-            </div>
-            <div>
-                <h3 className="text-lg font-bold text-white mb-1">{step.title}</h3>
-                <p className="text-sm text-white/70 leading-relaxed max-w-xs">{step.description}</p>
-            </div>
-        </div>
-    );
+function ArrowIndicator({ direction }) {
+  if (!direction) return null;
+
+  const positionStyle = {
+    "top-left": { top: "70px", left: "70px" },
+    "top-right": { top: "58px", right: "48px" },
+    "bottom-left": { bottom: "60px", left: "48px" },
+    "bottom-right": { bottom: "60px", right: "48px" },
+  };
+
+  const arrowIcon = {
+    "top-left": <ArrowUpLeft className="h-7 w-7" />,
+    "top-right": <ArrowUpRight className="h-7 w-7" />,
+    "bottom-left": <ArrowDownLeft className="h-7 w-7" />,
+    "bottom-right": <ArrowDownRight className="h-7 w-7" />,
+  };
+
+  return (
+    <div
+      className="fixed z-[10000] text-white animate-bounce pointer-events-none drop-shadow-[0_0_8px_rgba(255,255,255,0.6)]"
+      style={positionStyle[direction]}
+    >
+      {arrowIcon[direction]}
+    </div>
+  );
 }
 
-// ─── Main overlay ───────────────────────────────────────────────────────────
 export default function OnboardingOverlay({ page = "home" }) {
-    const [visible, setVisible] = useState(false);
-    const [step, setStep] = useState(0);
+  const hotSeat = useContext(HotSeatContext);
+  const demoGuideOpen = hotSeat?.demoGuideOpen || false;
+  const setDemoGuideOpen = hotSeat?.setDemoGuideOpen;
 
-    const steps = page === "home" ? HOME_STEPS : VIEWER_STEPS;
+  const [visible, setVisible] = useState(false);
+  const [step, setStep] = useState(0);
 
-    useEffect(() => {
-        try {
-            const seen = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-            if (!seen[page]) {
-                setVisible(true);
-            }
-        } catch {
-            setVisible(true);
+  const userAgent = typeof window.navigator === "undefined" ? "" : navigator.userAgent;
+  const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(userAgent);
+
+  const steps =
+    page === "home"
+      ? HOME_STEPS
+      : isMobile
+        ? MOBILE_RESIDENT_STEPS
+        : DESKTOP_HOST_STEPS;
+
+  useEffect(() => {
+    try {
+      const seen = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      const key = page === "home" ? "home" : isMobile ? "viewer_mobile" : "viewer_desktop";
+      if (!seen[key]) {
+        // Don't pop up right on top of the initial Host QR modal
+        if (!(page === "viewer" && hotSeat?.qrModalOpen)) {
+          setVisible(true);
         }
-    }, [page]);
+      }
+    } catch {
+      // ignore
+    }
+  }, [page, isMobile, hotSeat?.qrModalOpen]);
 
-    const dismiss = () => {
-        setVisible(false);
-        try {
-            const seen = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-            seen[page] = true;
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(seen));
-        } catch { }
-    };
+  useEffect(() => {
+    if (demoGuideOpen) {
+      setStep(0);
+      setVisible(true);
+    }
+  }, [demoGuideOpen]);
 
-    const next = () => {
-        if (step < steps.length - 1) {
-            setStep(step + 1);
-        } else {
-            dismiss();
-        }
-    };
+  const dismiss = () => {
+    setVisible(false);
+    setDemoGuideOpen?.(false);
+    try {
+      const seen = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      const key = page === "home" ? "home" : isMobile ? "viewer_mobile" : "viewer_desktop";
+      seen[key] = true;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(seen));
+    } catch {
+      // ignore
+    }
+  };
 
-    const prev = () => {
-        if (step > 0) setStep(step - 1);
-    };
+  const next = () => {
+    if (step < steps.length - 1) {
+      setStep(step + 1);
+    } else {
+      dismiss();
+    }
+  };
 
-    if (!visible) return null;
+  const prev = () => {
+    if (step > 0) setStep(step - 1);
+  };
 
-    const currentStep = steps[step];
+  if (!visible) return null;
 
-    return (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center">
-            {/* Backdrop — no blur so users can see the UI underneath */}
-            <div
-                className="absolute inset-0 bg-black/60"
-                onClick={dismiss}
-            />
+  const currentStep = steps[step];
 
-            {/* Directional Arrow */}
-            <ArrowIndicator direction={currentStep.arrow} />
+  return (
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/60" onClick={dismiss} />
 
-            {/* Card */}
-            <div className="relative z-10 w-[380px] max-w-[90vw] bg-slate-950/90 border border-white/10 rounded-2xl shadow-2xl p-8 flex flex-col items-center gap-6 backdrop-blur-xl">
-                {/* Skip / Close */}
-                <button
-                    onClick={dismiss}
-                    className="absolute top-4 right-4 text-white/40 hover:text-white/80 transition-colors"
-                    aria-label="Close"
-                >
-                    <X className="h-4 w-4" />
-                </button>
+      <ArrowIndicator direction={currentStep.arrow} />
 
-                {/* Header badge */}
-                <div className="text-[10px] uppercase tracking-widest font-bold text-white/40">
-                    {page === "home" ? "Getting Started" : "Viewer Controls"}
-                </div>
+      <div className="relative z-10 w-[390px] max-w-[92vw] bg-slate-950/92 border border-white/10 rounded-2xl shadow-2xl p-8 flex flex-col items-center gap-6 backdrop-blur-xl">
+        <button
+          onClick={dismiss}
+          className="absolute top-4 right-4 text-white/40 hover:text-white/80 transition-colors"
+          aria-label="Close"
+        >
+          <X className="h-4 w-4" />
+        </button>
 
-                {/* Step content */}
-                <StepCard step={currentStep} />
-
-                {/* Dots */}
-                <StepDots count={steps.length} current={step} />
-
-                {/* Navigation */}
-                <div className="flex items-center gap-3 w-full">
-                    {step > 0 ? (
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={prev}
-                            className="text-white/50 hover:text-white hover:bg-white/10 flex-1"
-                        >
-                            <ChevronLeft className="h-4 w-4 mr-1" />
-                            Back
-                        </Button>
-                    ) : (
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={dismiss}
-                            className="text-white/40 hover:text-white/70 hover:bg-white/5 flex-1"
-                        >
-                            Skip
-                        </Button>
-                    )}
-
-                    <Button
-                        size="sm"
-                        onClick={next}
-                        className="bg-white text-slate-950 hover:bg-white/90 font-semibold flex-1 shadow-lg shadow-white/10"
-                    >
-                        {step < steps.length - 1 ? (
-                            <>
-                                Next
-                                <ChevronRight className="h-4 w-4 ml-1" />
-                            </>
-                        ) : (
-                            "Get Started"
-                        )}
-                    </Button>
-                </div>
-            </div>
+        <div className="text-[10px] uppercase tracking-widest font-bold text-blue-400">
+          {page === "home" ? "HotRead Rounds" : "Live Demo"}
         </div>
-    );
+
+        <div className="flex flex-col items-center text-center gap-4 px-2">
+          <div className="h-14 w-14 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center text-white">
+            {currentStep.icon}
+          </div>
+          <div>
+            <h3 className="text-lg font-bold text-white mb-2">{currentStep.title}</h3>
+            {typeof currentStep.description === "string" ? (
+              <p className="text-sm text-white/70 leading-relaxed max-w-xs">{currentStep.description}</p>
+            ) : (
+              currentStep.description
+            )}
+          </div>
+        </div>
+
+        <StepDots count={steps.length} current={step} />
+
+        <div className="flex items-center gap-3 w-full">
+          {step > 0 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={prev}
+              className="text-white/60 hover:text-white hover:bg-white/10 flex-1"
+            >
+              <ChevronLeft className="h-4 w-4 mr-1" />
+              Back
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={dismiss}
+              className="text-white/50 hover:text-white/80 hover:bg-white/5 flex-1"
+            >
+              Skip
+            </Button>
+          )}
+
+          <Button
+            size="sm"
+            onClick={next}
+            className="bg-white text-slate-950 hover:bg-white/90 font-semibold flex-1 shadow-lg shadow-white/10"
+          >
+            {step < steps.length - 1 ? (
+              <>
+                Next
+                <ChevronRight className="h-4 w-4 ml-1" />
+              </>
+            ) : (
+              "Start reading"
+            )}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
 }

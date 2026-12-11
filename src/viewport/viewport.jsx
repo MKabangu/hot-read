@@ -6,18 +6,20 @@ import * as cornerstoneTools from '@cornerstonejs/tools';
 
 import { ImageLoaderQueue } from '../lib/ImageLoaderQueue.ts';
 import { toast } from "sonner";
+import BoundingBoxOverlay from '../components/HotSeat/BoundingBoxOverlay.jsx';
+import DisappearingInkOverlay from '../components/HotSeat/DisappearingInkOverlay.jsx';
 
 
 export default function Viewport(props) {
   const searchParams = new URLSearchParams(location.search);
   const elementRef = useRef(null);
 
-  const { vd, toolSelected, coordData, sharingUser } = useContext(DataContext).data;
+  const { vd, toolSelected, sharingUser, interactionChannel } = useContext(DataContext).data;
   const { userData } = useContext(UserContext).data;
   const { viewport_idx, rendering_engine } = props;
   const [viewportReady, setViewportReady] = useState(false);
-  const viewport_data = vd[viewport_idx];
-  const pointerRef = useRef(null);
+  const viewport_data = vd?.[viewport_idx];
+  const cleanupFnRef = useRef(null);
 
 
   const queueRef = useRef(null);
@@ -35,37 +37,6 @@ export default function Viewport(props) {
   const [loadedImages, setLoadedImages] = useState(new Set());
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [allImagesLoaded, setAllImagesLoaded] = useState(false);
-
-  useEffect(() => {
-    // Imperative update for cursor position to avoid re-renders
-    if (viewport_data && viewportReady && pointerRef.current) {
-      // Logic to determine visibility
-      const shouldShow = coordData &&
-        coordData.viewport == `${viewport_idx}-vp` &&
-        sharingUser &&
-        userData &&
-        userData.id != sharingUser;
-
-      if (shouldShow && coordData?.coord) {
-        const viewportId = `${viewport_idx}-vp`;
-        const viewport = rendering_engine.getViewport(viewportId);
-
-        if (viewport) {
-          const canvasCoord = viewport.worldToCanvas([coordData.coord[0], coordData.coord[1], coordData.coord[2]]);
-
-          // Use transform for performant updates
-          // existing transform was translate(-8px, -2px)
-          pointerRef.current.style.transform = `translate(${canvasCoord[0] - 8}px, ${canvasCoord[1] - 2}px)`;
-          pointerRef.current.style.display = 'block';
-          return;
-        }
-      }
-
-      // Hide if conditions not met
-      pointerRef.current.style.display = 'none';
-
-    }
-  }, [coordData, viewportReady, viewport_data, rendering_engine, viewport_idx, sharingUser, userData]);
 
   useEffect(() => {
     if (!viewportReady) return;
@@ -116,12 +87,12 @@ export default function Viewport(props) {
         toolGroup.setToolPassive(ProbeTool.toolName);
         toolGroup.setToolActive(StackScrollTool.toolName, { bindings: [{ mouseButton: MouseBindings.Primary }], });
         break;
-      case "pointer":
+      case "pen":
         toolGroup.setToolPassive(WindowLevelTool.toolName);
         toolGroup.setToolPassive(ZoomTool.toolName);
         toolGroup.setToolPassive(PanTool.toolName);
         toolGroup.setToolPassive(StackScrollTool.toolName);
-        toolGroup.setToolActive(ProbeTool.toolName);
+        toolGroup.setToolPassive(ProbeTool.toolName);
         break;
     }
 
@@ -187,12 +158,14 @@ export default function Viewport(props) {
       defaultOptions: {},
     };
 
-
-    rendering_engine.enableElement(viewportInput);
+    if (!rendering_engine.getViewport(viewportId)) {
+      rendering_engine.enableElement(viewportInput);
+    }
     dispatch({ type: 'viewport_ready', payload: { viewportId: viewport_idx } });
 
     const viewport = rendering_engine.getViewport(viewportId);
-    const { s, ww, wc } = viewport_data;
+    const { s = [], ww = 400, wc = 40 } = viewport_data;
+    if (!Array.isArray(s) || s.length === 0) return;
 
     let initialIndex = 0;
     // Match absolute instance number from URL
@@ -215,6 +188,7 @@ export default function Viewport(props) {
 
     loadedSetRef.current = new Set([initialIndex]);
     prevImageIndexRef.current = initialIndex;
+    setCurrentImageIndex(initialIndex);
     setLoadedImages(new Set([initialIndex]));
     setAllImagesLoaded(false);
 
@@ -225,6 +199,7 @@ export default function Viewport(props) {
       // Initial Stack: Use ALL image IDs to allow navigation/scrolling immediately
       // Cornerstone handles lazy-loading pixels as needed.
       await viewport.setStack(s, initialIndex);
+      viewport.resetCamera?.();
 
       voiRef.current = cornerstone.utilities.windowLevel.toLowHighRange(ww, wc);
       viewport.setProperties({
@@ -232,6 +207,7 @@ export default function Viewport(props) {
         isComputedVOI: false,
       });
       invertRef.current = viewport.getProperties().invert ?? false;
+      viewport.render();
 
       addCornerstoneTools();
       setViewportReady(true);
@@ -386,12 +362,129 @@ export default function Viewport(props) {
 
 
 
-  // Double-tap detection for pointer tool selection (only when sharing is active)
+  // Double-tap AND long-hold disappearing ink detection (when sharing is active)
   useEffect(() => {
     if (!elementRef.current || !viewportReady || !sharingUser) return;
 
     const DOUBLE_TAP_DELAY = 300; // milliseconds
+    const LONG_HOLD_MS = 350;
     let lastToastTime = 0;
+    let holdTimer = null;
+    let holdInkStrokeId = null;
+    let holdSliceImageId = null;
+    let touchStartPos = null;
+    let lastHoldSend = 0;
+    let pendingPts = [];
+
+    const emitInkPoint = (clientX, clientY, force = false) => {
+      if (!rendering_engine || !holdInkStrokeId) return;
+      const vp = rendering_engine.getViewport(`${viewport_idx}-vp`);
+      const el = elementRef.current;
+      if (!vp || !el) return;
+      const rect = el.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const canvasX = Math.max(0, Math.min(clientX - rect.left, rect.width));
+      const canvasY = Math.max(0, Math.min(clientY - rect.top, rect.height));
+      let world = null;
+      if (vp.canvasToWorld) {
+        try {
+          const w = vp.canvasToWorld([canvasX, canvasY]);
+          if (w && Number.isFinite(w[0])) world = [w[0], w[1], w[2]];
+        } catch {
+          // fallback to norm
+        }
+      }
+      const pt = { world, norm: [canvasX / rect.width, canvasY / rect.height] };
+
+      window.dispatchEvent(
+        new CustomEvent('hotread-ink-stroke', {
+          detail: {
+            strokeId: holdInkStrokeId,
+            color: '#22d3ee',
+            viewport: `${viewport_idx}-vp`,
+            sliceImageId: holdSliceImageId,
+            points: [pt],
+          },
+        })
+      );
+
+      pendingPts.push(pt);
+      const now = performance.now();
+      if (interactionChannel && (force || now - lastHoldSend >= 40)) {
+        lastHoldSend = now;
+        const batch = pendingPts.splice(0);
+        interactionChannel.send({
+          type: 'broadcast',
+          event: 'ink-stroke',
+          payload: {
+            strokeId: holdInkStrokeId,
+            color: '#fbbf24',
+            viewport: `${viewport_idx}-vp`,
+            sliceImageId: holdSliceImageId,
+            points: batch,
+          },
+        });
+      }
+    };
+
+    const clearHoldInk = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      if (holdInkStrokeId && pendingPts.length > 0 && interactionChannel) {
+        const batch = pendingPts.splice(0);
+        interactionChannel.send({
+          type: 'broadcast',
+          event: 'ink-stroke',
+          payload: {
+            strokeId: holdInkStrokeId,
+            color: '#fbbf24',
+            viewport: `${viewport_idx}-vp`,
+            sliceImageId: holdSliceImageId,
+            points: batch,
+          },
+        });
+      }
+      holdInkStrokeId = null;
+      holdSliceImageId = null;
+      pendingPts = [];
+      touchStartPos = null;
+    };
+
+    const handleTouchStart = (event) => {
+      if (event.touches.length === 1 && sharingUser === userData?.id) {
+        const t = event.touches[0];
+        touchStartPos = { x: t.clientX, y: t.clientY };
+        holdTimer = setTimeout(() => {
+          const vp = rendering_engine?.getViewport?.(`${viewport_idx}-vp`);
+          holdSliceImageId = vp?.getCurrentImageId?.() || null;
+          holdInkStrokeId = `ink-hold-${userData?.id || 'm'}-${Date.now()}`;
+          emitInkPoint(t.clientX, t.clientY, true);
+          toast.info('Disappearing ink active', { id: 'ink-pen-hold', duration: 1000, position: 'bottom-center' });
+        }, LONG_HOLD_MS);
+      } else {
+        clearHoldInk();
+      }
+    };
+
+    const handleTouchMove = (event) => {
+      if (!touchStartPos || event.touches.length !== 1) {
+        clearHoldInk();
+        return;
+      }
+      const t = event.touches[0];
+      if (holdInkStrokeId) {
+        event.preventDefault();
+        emitInkPoint(t.clientX, t.clientY, false);
+      } else {
+        const dist = Math.hypot(t.clientX - touchStartPos.x, t.clientY - touchStartPos.y);
+        if (dist > 10 && holdTimer) {
+          clearTimeout(holdTimer);
+          holdTimer = null;
+        }
+      }
+    };
 
     const handleDoubleTap = (event) => {
       const currentTime = new Date().getTime();
@@ -399,23 +492,20 @@ export default function Viewport(props) {
       const isMultiTouch = event.type === 'touchstart' && event.touches.length > 1;
 
       if (tapInterval < DOUBLE_TAP_DELAY && tapInterval > 0 && !isMultiTouch && sharingUser === userData?.id) {
-        // Double-tap detected - toggle between pointer and scroll
-        const newTool = toolSelected === 'pointer' ? 'scroll' : 'pointer';
+        const newTool = toolSelected === 'pen' ? 'scroll' : 'pen';
         dispatch({ type: 'select_tool', payload: newTool });
 
-        // Show toast notification for tool changes
-        // Use fixed ID to prevent duplicates from multiple viewports
         if (currentTime - lastToastTime > 500) {
           lastToastTime = currentTime;
-          if (newTool === 'pointer') {
-            toast.success('Pointer tool selected', {
-              id: 'pointer-tool-toggle',
+          if (newTool === 'pen') {
+            toast.success('Disappearing ink pen selected', {
+              id: 'pen-tool-toggle',
               duration: 1500,
               position: 'bottom-center'
             });
           } else {
             toast.info('Scroll tool selected', {
-              id: 'pointer-tool-toggle',
+              id: 'pen-tool-toggle',
               duration: 1500,
               position: 'bottom-center'
             });
@@ -426,24 +516,31 @@ export default function Viewport(props) {
       lastTapTimeRef.current = currentTime;
     };
 
-    // Add listeners for both touch and mouse events
-    elementRef.current.addEventListener('touchstart', handleDoubleTap);
-    elementRef.current.addEventListener('click', handleDoubleTap);
+    const el = elementRef.current;
+    el.addEventListener('touchstart', handleDoubleTap);
+    el.addEventListener('touchstart', handleTouchStart, { passive: true });
+    el.addEventListener('touchmove', handleTouchMove, { passive: false });
+    el.addEventListener('touchend', clearHoldInk);
+    el.addEventListener('touchcancel', clearHoldInk);
+    el.addEventListener('click', handleDoubleTap);
 
     return () => {
-      if (elementRef.current) {
-        elementRef.current.removeEventListener('touchstart', handleDoubleTap);
-        elementRef.current.removeEventListener('click', handleDoubleTap);
-      }
+      clearHoldInk();
+      el.removeEventListener('touchstart', handleDoubleTap);
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchend', clearHoldInk);
+      el.removeEventListener('touchcancel', clearHoldInk);
+      el.removeEventListener('click', handleDoubleTap);
     };
-  }, [viewportReady, dispatch, toolSelected, sharingUser]);
+  }, [viewportReady, dispatch, toolSelected, sharingUser, interactionChannel, rendering_engine, viewport_idx, userData?.id]);
 
 
   // Ref to track previous data to prevent unnecessary reloads
   const prevDataRef = useRef(null);
 
   useEffect(() => {
-    let cleanup;
+    let cancelled = false;
     // Only load if data exists
     if (viewport_data) {
       const prev = prevDataRef.current;
@@ -474,8 +571,6 @@ export default function Viewport(props) {
               voiRange: newRange,
               isComputedVOI: false,
             });
-            // Keep voiRef in sync so the IMAGE_RENDERED safety net
-            // doesn't revert shared windowing changes.
             voiRef.current = newRange;
           }
 
@@ -491,7 +586,6 @@ export default function Viewport(props) {
               const currentIndex = viewport.getCurrentImageIdIndex();
 
               if (foundIndex !== -1 && foundIndex !== currentIndex) {
-                // Monkeypatch on setImageIdIndex handles loaded-image gating
                 viewport.setImageIdIndex(foundIndex);
               }
             }
@@ -508,11 +602,23 @@ export default function Viewport(props) {
       }
 
       // Full Reload
+      cleanupFnRef.current?.();
+      cleanupFnRef.current = null;
       setViewportReady(false);
-      loadImagesAndDisplay().then(c => cleanup = c);
+      loadImagesAndDisplay().then((c) => {
+        if (cancelled) {
+          c?.();
+        } else {
+          cleanupFnRef.current = c;
+        }
+      });
       prevDataRef.current = viewport_data;
     }
-    return cleanup;
+    return () => {
+      cancelled = true;
+      cleanupFnRef.current?.();
+      cleanupFnRef.current = null;
+    };
   }, [viewport_data, rendering_engine, viewport_idx, dispatch]);
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>
@@ -577,68 +683,49 @@ export default function Viewport(props) {
         </div>
       )}
 
-      <div ref={elementRef} id={viewport_idx} style={{ width: '100%', height: '100%' }} >
+      <div ref={elementRef} id={viewport_idx} style={{ width: '100%', height: '100%' }} />
 
-        {/* Shared Pointer - Always rendered but toggled via ref for performance */}
-        <svg
-          ref={pointerRef}
-          style={{
-            position: 'absolute',
-            left: 0,
-            top: 0,
-            // Initial state hidden
-            display: 'none',
-            width: 24,
-            height: 24,
-            zIndex: 1000,
-            pointerEvents: 'none',
-            filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.4))',
-            transition: 'display 0.1s' // smooth toggle
-          }}
-          viewBox="0 0 24 24"
-          fill="none"
-        >
-          {/* Outer white stroke for contrast */}
-          <path
-            d="M5 3L19 12L12 13L9 20L5 3Z"
-            fill="white"
-            stroke="white"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
-          {/* Inner red pointer */}
-          <path
-            d="M5 3L19 12L12 13L9 20L5 3Z"
-            fill="#EF4444"
-            stroke="#DC2626"
-            strokeWidth="1"
-            strokeLinejoin="round"
-          />
-        </svg>
+      {/* Disappearing Ink Pen Overlay */}
+      {searchParams.get("preview") !== "true" && (
+        <DisappearingInkOverlay
+          viewportIdx={viewport_idx}
+          renderingEngine={rendering_engine}
+          elementRef={elementRef}
+          viewportReady={viewportReady}
+        />
+      )}
 
-      </div>
+      {/* Interactive Bounding Box Overlay */}
+      {searchParams.get("preview") !== "true" && (
+        <BoundingBoxOverlay
+          viewportIdx={viewport_idx}
+          renderingEngine={rendering_engine}
+          elementRef={elementRef}
+          currentImageIndex={currentImageIndex}
+          viewportReady={viewportReady}
+        />
+      )}
 
       {/* Slice Indicator */}
-      {viewport_data && viewport_data.s.length > 1 && searchParams.get("preview") !== "true" && (() => {
+      {viewport_data && Array.isArray(viewport_data.s) && viewport_data.s.length > 1 && searchParams.get("preview") !== "true" && (() => {
         try { return window.self === window.top; } catch (e) { return false; }
       })() && (
           <div style={{
             position: 'absolute',
-            bottom: 12,
-            left: 140, // Offset to the right of the share button
-            zIndex: 100,
-            background: 'transparent', // Fully transparent background
-            color: 'rgba(255, 255, 255, 0.9)', // Brighter white for text since background is gone
-            padding: '4px 8px',
-            borderRadius: 6,
+            bottom: 64,
+            left: 14,
+            zIndex: 30,
+            background: 'rgba(2, 6, 23, 0.65)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            color: 'rgba(255, 255, 255, 0.9)',
+            padding: '4px 10px',
+            borderRadius: 9999,
             fontSize: 12,
-            fontWeight: 500, // Slightly bolder base font for readability without background
-            backdropFilter: 'none', // Removed blur since background is transparent
-            WebkitBackdropFilter: 'none',
+            fontWeight: 500,
+            backdropFilter: 'blur(6px)',
             fontFamily: 'Inter, system-ui, sans-serif',
             pointerEvents: 'none',
             letterSpacing: '0.01em',
-            textShadow: '0 1px 3px rgba(0,0,0,0.8), 0 1px 8px rgba(0,0,0,0.4)', // Added text shadow for contrast against scans
           }}>
             Slice <span style={{ color: 'white', fontWeight: 600 }}>{currentImageIndex + 1}</span> / {viewport_data.s.length}
           </div>

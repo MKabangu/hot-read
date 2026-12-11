@@ -10,6 +10,7 @@ export const Filter = {
   ALL: "ALL",
   PUBLIC: "PUBLIC",
   MYSTUDIES: "MYSTUDIES",
+  DECK: "DECK",
   FAVORITE: "FAVORITE",
   PACSBIN:"PACSBIN",
   BUILDER: "BUILDER",

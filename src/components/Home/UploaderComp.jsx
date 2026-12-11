@@ -15,8 +15,9 @@ import { Progress } from "@/components/ui/progress"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
-import { FileIcon, FolderIcon, UploadCloudIcon, XIcon, ShieldCheck, AlertTriangle, Copy, CheckCircle2, Check } from "lucide-react"
+import { FileIcon, FolderIcon, UploadCloudIcon, XIcon, ShieldCheck, Copy, Check } from "lucide-react"
 import * as dcmjs from "dcmjs"
+import { UploadGuideDialog } from "./UploadGuideDialog"
 
 export function UploaderComp({ onUploadComplete }) {
   const [open, setOpen] = useState(false)
@@ -51,10 +52,17 @@ export function UploaderComp({ onUploadComplete }) {
           const dataset = dicomData.dict;
 
           // Remove PHI tags
+          delete dataset['00080020']; // Study Date
+          delete dataset['00080030']; // Study Time
+          delete dataset['00080050']; // Accession Number
+          delete dataset['00080080']; // Institution Name
+          delete dataset['00080090']; // Referring Physician's Name
+          delete dataset['00081070']; // Operators' Name
           delete dataset['00100010']; // Patient Name
           delete dataset['00100020']; // Patient ID
           delete dataset['00100030']; // Patient Birth Date
           delete dataset['00100040']; // Patient Sex
+          delete dataset['00101000']; // Other Patient IDs
           delete dataset['00101010']; // Patient Age
           delete dataset['00101020']; // Patient Size
           delete dataset['00101030']; // Patient Weight
@@ -277,12 +285,6 @@ export function UploaderComp({ onUploadComplete }) {
     setSeriesName("")
   }
 
-  const closeDialog = () => {
-    setOpen(false)
-    // Always reset files when dialog closes
-    setTimeout(resetUpload, 300)
-  }
-
   // Helper functions for metadata generation
   const longestCommonPrefix = (strs) => {
     if (strs.length === 0) return "";
@@ -442,7 +444,6 @@ export function UploaderComp({ onUploadComplete }) {
   const uploadImageToR2 = async (file, folderName = '', customFileName = null) => {
     const {
       data: { session },
-      error,
     } = await supabaseClient.auth.getSession();
 
     const token = session?.access_token;
@@ -495,9 +496,12 @@ export function UploaderComp({ onUploadComplete }) {
       </DialogTrigger>
       <DialogContent className="sm:max-w-md md:max-w-lg bg-slate-950 border-slate-800 text-slate-100">
         <DialogHeader>
-          <DialogTitle className="text-slate-100">Upload DICOM Files</DialogTitle>
-          <DialogDescription className="text-slate-400">
-            Select a folder containing DICOM (.dcm) files to upload. All files will be automatically anonymized to remove patient information.
+          <DialogTitle className="text-slate-100">Upload De-Identified DICOM Files</DialogTitle>
+          <DialogDescription className="text-slate-400 space-y-1.5">
+            <span className="block">
+              Select a folder containing DICOM (.dcm) files. Patient headers, dates, accession numbers, and institution tags are scrubbed in your browser before upload. Exclude dose sheets or screen-captures with burned-in pixel PHI.
+            </span>
+            <UploadGuideDialog triggerVariant="inline" />
           </DialogDescription>
         </DialogHeader>
 

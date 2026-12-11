@@ -4,8 +4,8 @@ import { defineConfig } from "vite"
 import wasm from "vite-plugin-wasm";
 import topLevelAwait from "vite-plugin-top-level-await";
 
-export default defineConfig({
-  base: process.env.BUILD_ENV === 'staging' ? '/audience/staging/' : (process.env.BUILD_ENV === 'medgemma' ? '/audience/medgemma/' : '/audience/'),
+export default defineConfig(({ command }) => ({
+  base: process.env.VITE_BASE_URL || (command === 'serve' ? '/' : '/hot-read/'),
   plugins: [react(), wasm(), topLevelAwait()],
   envDir: '../',
   server: {
@@ -15,17 +15,11 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
         ws: true,
-        // rewrite: (path) => path.replace(/^\/api/, ""),
       },
     },
-    //hmr: {
-    //  clientPort: 443,
-    //},
   },
   worker: {
-    // Not needed with vite-plugin-top-level-await >= 1.3.0
-    // format: "es",
-    plugins: [
+    plugins: () => [
       wasm(),
       topLevelAwait()
     ]
@@ -36,4 +30,4 @@ export default defineConfig({
       "@cornerstonejs/tools": "@cornerstonejs/tools/dist/umd/index.js"
     },
   },
-})
+}));
