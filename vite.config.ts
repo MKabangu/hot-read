@@ -5,7 +5,9 @@ import wasm from "vite-plugin-wasm";
 import topLevelAwait from "vite-plugin-top-level-await";
 
 export default defineConfig(({ command }) => ({
-  base: process.env.VITE_BASE_URL || (command === 'serve' ? '/' : '/hot-read/'),
+  // The app sits at the top of its address on Vercel and on your laptop, but
+  // under /hot-read/ on GitHub Pages. Vercel sets VERCEL by itself.
+  base: process.env.VITE_BASE_URL || (command === 'serve' || process.env.VERCEL ? '/' : '/hot-read/'),
   plugins: [react(), wasm(), topLevelAwait()],
   server: {
     proxy: {
