@@ -7,7 +7,6 @@ import topLevelAwait from "vite-plugin-top-level-await";
 export default defineConfig(({ command }) => ({
   base: process.env.VITE_BASE_URL || (command === 'serve' ? '/' : '/hot-read/'),
   plugins: [react(), wasm(), topLevelAwait()],
-  envDir: '../',
   server: {
     proxy: {
       '/api': {

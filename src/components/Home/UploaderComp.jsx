@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input"
 import { FileIcon, FolderIcon, UploadCloudIcon, XIcon, ShieldCheck, Copy, Check } from "lucide-react"
 import * as dcmjs from "dcmjs"
 import { anonymizeFiles } from "@/lib/anonymizeDicom"
+import { createCaseFolderName, getCaseFileUrl, isApprovedFaculty, removeCaseFiles, uploadCaseFile } from "@/lib/caseStorage"
 import { UploadGuideDialog } from "./UploadGuideDialog"
 
 export function UploaderComp({ onUploadComplete }) {
@@ -50,8 +51,15 @@ export function UploaderComp({ onUploadComplete }) {
     setUploading(true)
     setProgress(0)
     setUploadError("")
+    const uploadedPaths = [] // Files saved so far, in case we need to undo
 
     try {
+      if (!(await isApprovedFaculty(supabaseClient, userData.id))) {
+        setUploadError("Your account is not approved to upload cases yet. Ask the person who runs HotRead to approve you.");
+        setUploading(false);
+        return;
+      }
+
       // Clean every file first. If even one fails, stop before anything is sent.
       const { cleanedFiles, failedNames } = await anonymizeFiles(files);
       if (failedNames.length > 0) {
@@ -64,42 +72,34 @@ export function UploaderComp({ onUploadComplete }) {
         return;
       }
 
-      // Generate a unique folder ID for this upload batch
-      const folderName = `upload_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+      const folderName = createCaseFolderName();
 
       // Upload the cleaned files in parallel batches for speed
       const totalFiles = cleanedFiles.length;
       const batchSize = 3; // Upload 3 files at a time
       let completedFiles = 0;
-      const uploadedUrlsWithIndex = []; // Collect URLs with their indices
 
       for (let i = 0; i < totalFiles; i += batchSize) {
         const batch = cleanedFiles.slice(i, i + batchSize);
 
-        // Process batch in parallel
-        const batchResults = await Promise.all(
+        // Wait for the whole batch, even if one file fails, so that cleanup
+        // below knows about every file that was saved.
+        const results = await Promise.allSettled(
           batch.map(async (file, batchIndex) => {
-            const fileIndex = i + batchIndex; // Calculate the global file index
-            const newFileName = `${fileIndex}.dcm`; // Rename to 0.dcm, 1.dcm, etc.
-            const result = await uploadImageToR2(file, folderName, newFileName);
+            const path = `${folderName}/${i + batchIndex}.dcm`; // Rename to 0.dcm, 1.dcm, etc.
+            await uploadCaseFile(supabaseClient, path, file);
+            uploadedPaths.push(path);
             completedFiles++;
             setProgress(Math.round((completedFiles / totalFiles) * 100));
-            return { result, index: fileIndex }; // Return result with index
           })
         );
-
-        // Collect URLs from batch results
-        batchResults.forEach(({ result, index }) => {
-          console.log('Upload result for index', index, ':', result);
-          if (result && result.url) {
-            uploadedUrlsWithIndex.push({ url: result.url, index });
-          }
-        });
+        const failed = results.find((result) => result.status === "rejected");
+        if (failed) throw failed.reason;
       }
 
-      // Sort URLs by index to ensure correct order
-      uploadedUrlsWithIndex.sort((a, b) => a.index - b.index);
-      const uploadedUrls = uploadedUrlsWithIndex.map(item => item.url);
+      const uploadedUrls = cleanedFiles.map((_, index) =>
+        getCaseFileUrl(import.meta.env.VITE_SUPABASE_URL, `${folderName}/${index}.dcm`)
+      );
 
       // Extract DICOM metadata from the first file to get window settings
       let windowWidth = 1400;
@@ -153,9 +153,6 @@ export function UploaderComp({ onUploadComplete }) {
         console.warn('Could not extract window settings from DICOM, using defaults:', error);
       }
 
-      setUploading(false)
-      setUploadComplete(true)
-
       // Generate metadata from uploaded URLs
       console.log('Generating metadata from URLs:', uploadedUrls);
       const metadata = uploadedUrls.length > 0 ? generateMetaData(uploadedUrls, windowWidth, windowCenter, rescaleSlope, rescaleIntercept) : null;
@@ -192,30 +189,26 @@ export function UploaderComp({ onUploadComplete }) {
 
       // Auto-insert into studies table so it appears in "Your Viewbox"
       if (viewerURL && userData?.id) {
-        try {
-          // Extract search params from the full viewer URL (same logic as AddCaseDialog)
-          const parsedUrl = new URL(viewerURL);
-          const searchParams = parsedUrl.search.substring(1); // Remove leading '?'
+        // Extract search params from the full viewer URL (same logic as AddCaseDialog)
+        const parsedUrl = new URL(viewerURL);
+        const searchParams = parsedUrl.search.substring(1); // Remove leading '?'
 
-          const { error: studyInsertError } = await supabaseClient
-            .from('studies')
-            .insert({
-              owner: userData.id,
-              name: seriesName || `Upload ${new Date().toLocaleDateString()}`,
-              description: '',
-              url_params: searchParams,
-              visibility: 'PRIVATE',
-            });
+        const { error: studyInsertError } = await supabaseClient
+          .from('studies')
+          .insert({
+            owner: userData.id,
+            name: seriesName || `Upload ${new Date().toLocaleDateString()}`,
+            description: '',
+            url_params: searchParams,
+            visibility: 'PRIVATE',
+          });
 
-          if (studyInsertError) {
-            console.error("Error saving to studies table:", studyInsertError);
-          } else {
-            console.log("Study saved to studies table successfully");
-          }
-        } catch (studyErr) {
-          console.error("Exception saving to studies:", studyErr);
-        }
+        // Without this row the case would not show up in any list.
+        if (studyInsertError) throw studyInsertError;
       }
+
+      setUploading(false)
+      setUploadComplete(true)
 
       if (onUploadComplete && viewerURL) {
         onUploadComplete(viewerURL);
@@ -237,6 +230,7 @@ export function UploaderComp({ onUploadComplete }) {
 
     } catch (error) {
       console.error('Upload error:', error);
+      await removeCaseFiles(supabaseClient, uploadedPaths);
       setUploadError("The upload did not finish. Please try again.");
       setUploading(false);
     }
@@ -409,51 +403,6 @@ export function UploaderComp({ onUploadComplete }) {
     });
     return URL_genereated.href;
   }
-
-  const uploadImageToR2 = async (file, folderName = '', customFileName = null) => {
-    const {
-      data: { session },
-    } = await supabaseClient.auth.getSession();
-
-    const token = session?.access_token;
-
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        try {
-          const base64 = reader.result.split(',')[1]; // Strip the base64 prefix
-
-          const response = await fetch(
-            'https://gcoomnnwmbehpkmbgroi.supabase.co/functions/v1/uploadS3-ts',
-            {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`,
-              },
-              body: JSON.stringify({
-                fileName: customFileName || file.name, // Use custom name if provided
-                contentType: file.type,
-                base64Image: base64,
-                folderPath: folderName,
-              }),
-            }
-          );
-
-          const data = await response.json();
-          console.log('Upload response:', data);
-          resolve(data);
-        } catch (err) {
-          console.error('Upload error:', err);
-          reject(err);
-        }
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-  };
-
-
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

@@ -10,7 +10,7 @@ import dicomParser from 'dicom-parser';
 import { utilities } from '@cornerstonejs/core';
 import { toast } from "sonner"
 import defaultData from "./defaultData.jsx";
-import { cl } from './SupabaseClient.jsx';
+import { cl, addImageSignIn } from './SupabaseClient.jsx';
 import { UserContext, UserDispatchContext } from "./UserContext.jsx";
 
 export const DataContext = createContext({});
@@ -164,6 +164,7 @@ export const DataProvider = ({ children }) => {
             // Configure DICOM image loader with web workers for codec support
             cornerstoneDICOMImageLoader.configure({
                 useWebWorkers: true,
+                beforeSend: addImageSignIn, // Lets private case images load
                 decodeConfig: {
                     convertFloatPixelDataToInt: false,
                     use16BitDataType: true

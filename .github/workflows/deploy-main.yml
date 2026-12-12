@@ -27,6 +27,10 @@ jobs:
 
       - name: Build
         run: npm run build:main
+        env:
+          # Safe to be public. The rules in supabase/setup.sql protect the data.
+          VITE_SUPABASE_URL: https://yejitagcopqyaelxcvha.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_CGst8J322XDpGwcR6tdv9g_KAVDuPcT
 
       - name: Deploy
         uses: JamesIves/github-pages-deploy-action@v4

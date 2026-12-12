@@ -846,7 +846,7 @@ export default function HomePage() {
                                     onCheckedChange={(checked) => setEditVisibility(checked ? "PUBLIC" : "PRIVATE")}
                                   />
                                   <Label className="text-[10px] text-slate-400 uppercase font-semibold tracking-wider">
-                                    Public Case
+                                    Public (anyone can view)
                                   </Label>
                                 </div>
                               </div>

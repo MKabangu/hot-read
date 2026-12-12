@@ -126,7 +126,7 @@ function ShareTab() {
       console.log(queryParams.toString());
       const { data, update_error } = await supabaseClient
         .from("viewbox")
-        .upsert({ user: userData.id, url_params: queryParams.toString(), chat_history: viewboxData.chatHistory || [] })
+        .upsert({ user: userData.id, url_params: queryParams.toString(), chat_history: viewboxData.chatHistory || [] }, { onConflict: "user" })
         .select();
       queryParams.set("s", data[0].session_id);
       if (update_error) throw delete_error;

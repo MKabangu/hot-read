@@ -164,8 +164,9 @@ export function UploadGuideDialog({ triggerVariant = "header" }) {
               </div>
               <ul className="list-disc list-inside space-y-1 text-slate-300 pl-1">
                 <li>
-                  Your uploaded case appears under <strong className="text-white">My Cases</strong> (set visibility to{" "}
-                  <em>Public</em> with the pencil icon if other attendings should also see it).
+                  Your uploaded case appears under <strong className="text-white">My Cases</strong> and is private to you. Before rounds, use the pencil icon
+                  to set it to <em>Public</em> or residents will not see the images. Public means anyone who opens the app
+                  can see it, so set it back to private afterward.
                 </li>
                 <li>
                   Click <strong className="text-white">+ Rounds</strong> to queue it into{" "}

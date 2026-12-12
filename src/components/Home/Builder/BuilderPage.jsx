@@ -71,7 +71,7 @@ const BuilderPage = ({ allSeries, filteredSeries, uploadedUrl, onClearUpload, on
     const [saveForm, setSaveForm] = useState({
         name: "",
         description: "",
-        visibility: "PUBLIC"
+        visibility: "PRIVATE"
     });
 
     // Reset form when uploadedUrl changes
@@ -116,7 +116,7 @@ const BuilderPage = ({ allSeries, filteredSeries, uploadedUrl, onClearUpload, on
             setSaveForm({
                 name: "",
                 description: "",
-                visibility: "PUBLIC"
+                visibility: "PRIVATE"
             });
 
             // Reset Drag and Drop (Clear Grid)

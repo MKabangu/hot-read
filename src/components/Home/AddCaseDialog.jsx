@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import { UserContext } from "../../context/UserContext"
 import { Visibility } from "../../lib/constants"
+import { toast } from "sonner"
 
 
 export default function AddCaseDialog({ onStudyAdded }) {
@@ -25,7 +26,7 @@ export default function AddCaseDialog({ onStudyAdded }) {
     // State for dialog open/close
     const [open, setOpen] = useState(false)
     // State for dialog open/close
-    const [visibility, setVisibility] = useState(Visibility.PUBLIC);
+    const [visibility, setVisibility] = useState(Visibility.PRIVATE);
 
     function changeVisibility() {
         if (visibility === Visibility.PUBLIC) {
@@ -64,7 +65,7 @@ export default function AddCaseDialog({ onStudyAdded }) {
                 visibility: visibility,
             }
 
-            const { data, upsert_error } = await supabaseClient
+            const { error: upsert_error } = await supabaseClient
                 .from("studies")
                 .upsert(caseItem)
                 .select();
@@ -73,6 +74,7 @@ export default function AddCaseDialog({ onStudyAdded }) {
             setOpen(false)
         } catch (error) {
             console.log(error);
+            toast.error("Could not save the case. Your account may not be approved to add cases yet.");
         }
     }
     return (
@@ -131,7 +133,7 @@ export default function AddCaseDialog({ onStudyAdded }) {
                         </div>
                         <p className="text-[10px] text-slate-500 italic">
                             {visibility == "PUBLIC"
-                                ? "Public cases are visible to everyone."
+                                ? "Anyone who opens the app can see public cases and their images."
                                 : "Private cases are only visible to you."}
                         </p>
                     </div>

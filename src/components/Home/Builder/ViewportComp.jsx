@@ -4,6 +4,7 @@ import * as cornerstoneTools from "@cornerstonejs/tools";
 import cornerstoneDICOMImageLoader from '@cornerstonejs/dicom-image-loader';
 import dicomParser from 'dicom-parser';
 import { recreateUriStringList, initalValues } from "./builderUtils";
+import { addImageSignIn } from "@/context/SupabaseClient";
 import { Loader2 } from "lucide-react";
 
 // Helper for concurrency limiting
@@ -113,6 +114,7 @@ const ViewportComp = ({
 
                 cornerstoneDICOMImageLoader.configure({
                     useWebWorkers: false, // Force main thread for reliability
+                    beforeSend: addImageSignIn, // Lets private case images load
                     decodeConfig: {
                         convertFloatPixelDataToInt: false,
                         use16BitDataType: true
