@@ -2,6 +2,8 @@
 
 Interactive collaborative DICOM conference viewer tailored for radiology resident morning "Hot Seat" rounds, forked from AtTheViewBox (`audience`).
 
+> **For teaching only.** Not for clinical decisions. Use de-identified cases only.
+
 ## Attending Guide: Uploading De-Identified Cases
 
 1. **Export & Pre-De-Identify from PACS**

@@ -31,6 +31,7 @@ import { Filter } from "../../lib/constants"
 import { unflatten, flatten } from "flat"
 import BuilderPage from "./Builder/BuilderPage"
 import OnboardingOverlay from "../OnboardingOverlay"
+import { HomeTeachingNotice } from "../TeachingNotice"
 import { toast } from "sonner"
 import {
   PGY_LEVELS,
@@ -985,6 +986,7 @@ export default function HomePage() {
               </>
             )}
           </div>
+          <HomeTeachingNotice />
         </div>
       </div>
       <OnboardingOverlay page="home" />

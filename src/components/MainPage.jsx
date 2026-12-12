@@ -5,6 +5,7 @@ import SessionUsers from './SessionUsers';
 import CompareNormal from './MedGemma/CompareNormal';
 import AtlasOverlayMenu from './MedGemma/AtlasOverlayMenu';
 import OnboardingOverlay from './OnboardingOverlay';
+import { ViewerTeachingNotice } from './TeachingNotice';
 import { HotSeatProvider } from '../context/HotSeatContext.jsx';
 import HotSeatTopBar from './HotSeat/HotSeatTopBar.jsx';
 import HotSeatBottomBar from './HotSeat/HotSeatBottomBar.jsx';
@@ -30,6 +31,7 @@ function MainPage() {
       <HotSeatBottomBar />
       <Fab />
       <SessionUsers />
+      <ViewerTeachingNotice />
       <RoomQrModal />
       <HotSeatQuestionsModal />
       <CompareNormal />
