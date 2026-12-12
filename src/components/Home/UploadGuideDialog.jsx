@@ -116,14 +116,14 @@ export function UploadGuideDialog({ triggerVariant = "header" }) {
               </div>
               <p className="text-slate-300">
                 Before uploading any file, HotRead runs client-side DICOM anonymization via{" "}
-                <code className="px-1 py-0.5 rounded bg-slate-950 text-slate-200">dcmjs</code> and strips:
+                <code className="px-1 py-0.5 rounded bg-slate-950 text-slate-200">dcmjs</code> and keeps only the tags needed to show the image. If any file cannot be cleaned, nothing is uploaded. Removed tags include:
               </p>
               <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-300 bg-slate-950/70 border border-slate-800/80 rounded-lg p-2.5">
                 <span className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400 shrink-0" /> Patient Name &amp; ID</span>
                 <span className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400 shrink-0" /> Birth Date, Age, Sex</span>
-                <span className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400 shrink-0" /> Study Date &amp; Accession #</span>
-                <span className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400 shrink-0" /> Institution &amp; Referring MD</span>
-                <span className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400 shrink-0" /> Size, Weight, Ethnic Group</span>
+                <span className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400 shrink-0" /> All Dates &amp; Accession #</span>
+                <span className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400 shrink-0" /> Institution &amp; Staff Names</span>
+                <span className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400 shrink-0" /> Descriptions &amp; Private Tags</span>
                 <span className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400 shrink-0" /> History &amp; Comments</span>
               </div>
             </div>

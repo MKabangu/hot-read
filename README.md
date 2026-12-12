@@ -10,10 +10,11 @@ Interactive collaborative DICOM conference viewer tailored for radiology residen
    - **Check for burned-in pixel PHI:** Exclude dose reports, requisition screen-captures, secondary captures, or ultrasound headers with patient names, MRNs, or exam dates baked into the pixels.
 
 2. **Automatic Client-Side Header Scrubbing**
-   - Before uploading any slice from your browser, `UploaderComp` strips DICOM header tags via `dcmjs`:
-     - Study Date (`0008,0020`), Study Time (`0008,0030`), Accession Number (`0008,0050`)
-     - Institution Name (`0008,0080`), Referring Physician (`0008,0090`), Operators' Name (`0008,1070`)
-     - Patient Name (`0010,0010`), Patient ID (`0010,0020`), Birth Date (`0010,0030`), Sex (`0010,0040`), Other Patient IDs (`0010,1000`), Age (`0010,1010`), Size (`0010,1020`), Weight (`0010,1030`), Ethnic Group (`0010,2160`), Additional Patient History (`0010,21B0`), Patient Comments (`0010,4000`).
+   - Before upload, your browser makes a cleaned copy of each file (`src/lib/anonymizeDicom.js`).
+   - Only the header tags needed to show the image are kept. Everything else is removed, including names, IDs, dates, institution, staff names, descriptions, and private vendor tags.
+   - Study, series, and image ID numbers are replaced with new random ones.
+   - If any file cannot be cleaned, nothing is uploaded and the app names the files to take out.
+   - This does not remove text burned into the image.
 
 3. **Upload to Your Viewbox**
    - Click **Login** in the top-right to sign in or create an attending account.

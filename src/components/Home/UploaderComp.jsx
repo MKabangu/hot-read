@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { FileIcon, FolderIcon, UploadCloudIcon, XIcon, ShieldCheck, Copy, Check } from "lucide-react"
 import * as dcmjs from "dcmjs"
+import { anonymizeFiles } from "@/lib/anonymizeDicom"
 import { UploadGuideDialog } from "./UploadGuideDialog"
 
 export function UploaderComp({ onUploadComplete }) {
@@ -30,6 +31,7 @@ export function UploaderComp({ onUploadComplete }) {
   const [viewerUrl, setViewerUrl] = useState("")
   const [copyClicked, setCopyClicked] = useState(false)
   const [seriesName, setSeriesName] = useState("")
+  const [uploadError, setUploadError] = useState("")
 
   const handleFileChange = (e) => {
     if (e.target.files) {
@@ -38,83 +40,48 @@ export function UploaderComp({ onUploadComplete }) {
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })); // Sort files by name
       setFiles(fileArray)
       setPhiVerified(false) // Reset checkbox when new files are selected
+      setUploadError("")
     }
   }
-
-  // Anonymize DICOM file by removing patient-identifying information
-  const anonymizeDicomFile = async (file) => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = async (e) => {
-        try {
-          const arrayBuffer = e.target.result;
-          const dicomData = dcmjs.data.DicomMessage.readFile(arrayBuffer);
-          const dataset = dicomData.dict;
-
-          // Remove PHI tags
-          delete dataset['00080020']; // Study Date
-          delete dataset['00080030']; // Study Time
-          delete dataset['00080050']; // Accession Number
-          delete dataset['00080080']; // Institution Name
-          delete dataset['00080090']; // Referring Physician's Name
-          delete dataset['00081070']; // Operators' Name
-          delete dataset['00100010']; // Patient Name
-          delete dataset['00100020']; // Patient ID
-          delete dataset['00100030']; // Patient Birth Date
-          delete dataset['00100040']; // Patient Sex
-          delete dataset['00101000']; // Other Patient IDs
-          delete dataset['00101010']; // Patient Age
-          delete dataset['00101020']; // Patient Size
-          delete dataset['00101030']; // Patient Weight
-          delete dataset['00102160']; // Ethnic Group
-          delete dataset['001021B0']; // Additional Patient History
-          delete dataset['00104000']; // Patient Comments
-
-
-          // Write back to file
-          const outputBuffer = dicomData.write();
-          const blob = new Blob([outputBuffer], { type: 'application/dicom' });
-          const anonymizedFile = new File([blob], file.name, { type: file.type });
-
-          console.log('DICOM file anonymized successfully');
-          resolve(anonymizedFile);
-        } catch (error) {
-          console.error('Error anonymizing DICOM:', error);
-          // If anonymization fails, return original file
-          resolve(file);
-        }
-      };
-      reader.onerror = () => reject(reader.error);
-      reader.readAsArrayBuffer(file);
-    });
-  };
 
   const handleUpload = async () => {
     if (files.length === 0 || !phiVerified) return
 
     setUploading(true)
     setProgress(0)
+    setUploadError("")
 
     try {
+      // Clean every file first. If even one fails, stop before anything is sent.
+      const { cleanedFiles, failedNames } = await anonymizeFiles(files);
+      if (failedNames.length > 0) {
+        const shown = failedNames.slice(0, 5).join(", ");
+        const extra = failedNames.length > 5 ? ` and ${failedNames.length - 5} more` : "";
+        setUploadError(
+          `Nothing was uploaded. We could not remove patient information from: ${shown}${extra}. Take these files out of the folder and try again.`
+        );
+        setUploading(false);
+        return;
+      }
+
       // Generate a unique folder ID for this upload batch
       const folderName = `upload_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
-      // Anonymize and upload files in parallel batches for speed
-      const totalFiles = files.length;
+      // Upload the cleaned files in parallel batches for speed
+      const totalFiles = cleanedFiles.length;
       const batchSize = 3; // Upload 3 files at a time
       let completedFiles = 0;
       const uploadedUrlsWithIndex = []; // Collect URLs with their indices
 
       for (let i = 0; i < totalFiles; i += batchSize) {
-        const batch = files.slice(i, i + batchSize);
+        const batch = cleanedFiles.slice(i, i + batchSize);
 
         // Process batch in parallel
         const batchResults = await Promise.all(
           batch.map(async (file, batchIndex) => {
             const fileIndex = i + batchIndex; // Calculate the global file index
             const newFileName = `${fileIndex}.dcm`; // Rename to 0.dcm, 1.dcm, etc.
-            const anonymizedFile = await anonymizeDicomFile(file);
-            const result = await uploadImageToR2(anonymizedFile, folderName, newFileName);
+            const result = await uploadImageToR2(file, folderName, newFileName);
             completedFiles++;
             setProgress(Math.round((completedFiles / totalFiles) * 100));
             return { result, index: fileIndex }; // Return result with index
@@ -270,6 +237,7 @@ export function UploaderComp({ onUploadComplete }) {
 
     } catch (error) {
       console.error('Upload error:', error);
+      setUploadError("The upload did not finish. Please try again.");
       setUploading(false);
     }
   }
@@ -283,6 +251,7 @@ export function UploaderComp({ onUploadComplete }) {
     setViewerUrl("")
     setCopyClicked(false)
     setSeriesName("")
+    setUploadError("")
   }
 
   // Helper functions for metadata generation
@@ -499,7 +468,7 @@ export function UploaderComp({ onUploadComplete }) {
           <DialogTitle className="text-slate-100">Upload De-Identified DICOM Files</DialogTitle>
           <DialogDescription className="text-slate-400 space-y-1.5">
             <span className="block">
-              Select a folder containing DICOM (.dcm) files. Patient headers, dates, accession numbers, and institution tags are scrubbed in your browser before upload. Exclude dose sheets or screen-captures with burned-in pixel PHI.
+              Select a folder containing DICOM (.dcm) files. Your browser removes identifying header information before upload. If any file cannot be cleaned, nothing is uploaded. Exclude dose sheets or screen-captures with burned-in pixel PHI.
             </span>
             <UploadGuideDialog triggerVariant="inline" />
           </DialogDescription>
@@ -585,7 +554,7 @@ export function UploaderComp({ onUploadComplete }) {
                     <div className="space-y-1">
                       <p className="text-xs font-semibold text-foreground">Privacy & Anonymization</p>
                       <p className="text-[10px] text-muted-foreground leading-relaxed">
-                        All DICOM files will be automatically anonymized before upload. Patient names, IDs, dates, and other identifying information will be removed.
+                        Only the header tags needed to show the image are kept. Names, IDs, dates, and all other tags are removed before upload. Text burned into the image is not removed, so check for it yourself.
                       </p>
                     </div>
                   </div>
@@ -606,6 +575,12 @@ export function UploaderComp({ onUploadComplete }) {
                   </div>
                 </div>
               </div>
+            )}
+
+            {uploadError && !uploading && (
+              <p role="alert" className="text-xs text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg p-3 break-words">
+                {uploadError}
+              </p>
             )}
 
             {(uploading || uploadComplete) && (
